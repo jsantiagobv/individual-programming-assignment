@@ -41,9 +41,9 @@ class DataPreprocessor:
             'nox_gt': (0, 1000),        # NOx in ppb
             'no2_gt': (0, 500),         # NO2 in µg/m³
             'benzene_gt': (0, 50),      # Benzene in µg/m³
-            'temperature': (-20, 50),    # Temperature in °C
-            'relative_humidity': (0, 100), # RH in %
-            'absolute_humidity': (0, 10)   # AH in g/m³
+            'temperature': (None, None),    # Temperature in °C (no limits - can be negative)
+            'relative_humidity': (0, None), # RH in % (no upper limit)
+            'absolute_humidity': (0, None)   # AH in g/m³ (no upper limit)
         }
         
         # Track excluded records
@@ -222,9 +222,43 @@ class DataPreprocessor:
         """
         df_processed = df.copy()
         
-        # Convert timestamp to datetime
+        # Convert timestamp to datetime with exclusion for invalid/incomplete
         if 'timestamp' in df_processed.columns:
-            df_processed['timestamp'] = pd.to_datetime(df_processed['timestamp'])
+            self.logger.info("Validating and converting timestamps to datetime")
+
+            # Identify date-only timestamps (YYYY-MM-DD) to exclude
+            ts_str_series = df_processed['timestamp'].astype(str).str.strip()
+            date_only_mask = ts_str_series.str.len().eq(10) & ts_str_series.str.count('-').eq(2)
+
+            date_only_count = int(date_only_mask.sum())
+            if date_only_count > 0:
+                date_only_records = df_processed[date_only_mask].copy()
+                date_only_records['exclusion_reason'] = 'timestamp_incomplete'
+                date_only_records['exclusion_details'] = 'Timestamp missing time component (YYYY-MM-DD)'
+                self.excluded_records.extend(date_only_records.to_dict('records'))
+                self.exclusion_reasons.extend(['timestamp_incomplete'] * date_only_count)
+                df_processed = df_processed[~date_only_mask]
+                self.logger.info(f"Excluded {date_only_count} records with incomplete timestamps")
+
+            # Convert remaining to datetime; coerce invalid to NaT
+            df_processed['timestamp'] = pd.to_datetime(df_processed['timestamp'], errors='coerce')
+
+            # Exclude any rows where timestamp could not be parsed
+            invalid_mask = df_processed['timestamp'].isna()
+            invalid_count = int(invalid_mask.sum())
+            if invalid_count > 0:
+                invalid_records = df_processed[invalid_mask].copy()
+                invalid_records['exclusion_reason'] = 'timestamp_invalid'
+                invalid_records['exclusion_details'] = 'Unparseable timestamp format'
+                self.excluded_records.extend(invalid_records.to_dict('records'))
+                self.exclusion_reasons.extend(['timestamp_invalid'] * invalid_count)
+                df_processed = df_processed[~invalid_mask]
+                self.logger.warning(f"Excluded {invalid_count} records with invalid timestamps")
+
+            if len(df_processed) > 0:
+                self.logger.info(
+                    f"Timestamps converted successfully; sample: {df_processed['timestamp'].head(3).tolist()}"
+                )
         
         # Convert numeric columns
         numeric_columns = [
@@ -282,14 +316,29 @@ class DataPreprocessor:
         
         for column, (min_val, max_val) in self.expected_ranges.items():
             if column in df_processed.columns:
-                # Identify outliers
-                outlier_mask = (df_processed[column] < min_val) | (df_processed[column] > max_val)
+                # Identify outliers - handle None for no limits
+                outlier_mask = pd.Series([False] * len(df_processed), index=df_processed.index)
+                
+                if min_val is not None:
+                    outlier_mask = outlier_mask | (df_processed[column] < min_val)
+                if max_val is not None:
+                    outlier_mask = outlier_mask | (df_processed[column] > max_val)
+                
                 outlier_records = df_processed[outlier_mask].copy()
                 
                 if len(outlier_records) > 0:
                     # Add exclusion reason
+                    if min_val is None and max_val is None:
+                        range_desc = "no limits"
+                    elif min_val is None:
+                        range_desc = f"[−∞, {max_val}]"
+                    elif max_val is None:
+                        range_desc = f"[{min_val}, ∞)"
+                    else:
+                        range_desc = f"[{min_val}, {max_val}]"
+                    
                     outlier_records['exclusion_reason'] = f'{column}_out_of_range'
-                    outlier_records['exclusion_details'] = f'{column} outside range [{min_val}, {max_val}]'
+                    outlier_records['exclusion_details'] = f'{column} outside range {range_desc}'
                     
                     # Store excluded records
                     self.excluded_records.extend(outlier_records.to_dict('records'))

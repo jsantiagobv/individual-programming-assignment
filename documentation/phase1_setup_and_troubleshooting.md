@@ -120,6 +120,7 @@ Because the dataset uses decimal commas, we read it with the proper separator an
 - **High exclusion rate**: Check `data/processed/air_quality_excluded.csv` for exclusion reasons and patterns
 - **Missing records**: Verify that excluded records are being tracked properly in the preprocessing logs
 - **Unexpected filtering**: Review outlier ranges in `data_preprocessing.py` if too many records are being filtered
+ - **Timestamp integrity**: Records with date-only timestamps (YYYY-MM-DD) or unparseable timestamps are excluded by design to keep the clean dataset strictly time-qualified. See `exclusion_reason` values `timestamp_incomplete` and `timestamp_invalid` in the excluded CSV.
 
 
 ## 4) Runbook (Operator Quick Steps)
@@ -134,7 +135,7 @@ Because the dataset uses decimal commas, we read it with the proper separator an
 4. Start the consumer (runs continuously)
    - `python consumer.py`
    - Output will append to `data/processed/air_quality_clean.csv` (or your configured path)
-   - **Excluded records** will be saved to `data/processed/air_quality_excluded.csv` with detailed exclusion reasons
+   - **Excluded records** will be saved to `data/processed/air_quality_excluded.csv` with detailed exclusion reasons (including `timestamp_incomplete` and `timestamp_invalid`)
 5. Start the producer (full stream)
    - `python producer.py`
    - Uses temporal simulation; adjust `simulation_speed` in `config/kafka_config.py`

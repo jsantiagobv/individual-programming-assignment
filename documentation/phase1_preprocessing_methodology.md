@@ -24,8 +24,8 @@ Business impact:
 
 2. Type normalization (first)
    - Numeric fields: replace decimal comma with dot; extract the first numeric token; convert to numeric.
-   - Timestamp parsed to datetime.
-   - Rationale: Ensures downstream steps operate on true numerics rather than locale-specific strings.
+   - Timestamp: parse to datetime; if the timestamp is incomplete (date-only) or unparseable, the record is excluded (captured in excluded file with reason).
+   - Rationale: Ensures downstream steps operate on true numerics and strictly valid timestamps; malformed temporal records are not carried into the clean dataset.
 
 3. Missing-value handling
    - Drop completely empty rows (all missing sentinel values) entirely.
@@ -36,17 +36,18 @@ Business impact:
      - Others: mean — simple and stable default.
    - Rationale: Completely empty rows are meaningless; partial missingness gets imputed to keep time series coherent.
 
-4. Outlier cleaning
+4. Outlier and timestamp integrity cleaning
    - Drop rows with values outside expected physical ranges per field:
      - CO (co_gt): 0-50 mg/m³
      - NOx (nox_gt): 0-1000 ppb  
      - NO2 (no2_gt): 0-500 µg/m³
      - Benzene (benzene_gt): 0-50 µg/m³
-     - Temperature: -20 to 50°C
-     - Relative Humidity: 0-100%
-     - Absolute Humidity: 0-10 g/m³
-   - **Excluded records tracking**: All dropped records (empty rows + outliers) are captured with exclusion reasons and saved to `data/processed/air_quality_excluded.csv` for audit purposes.
-   - Rationale: These ranges represent realistic physical limits; values outside indicate sensor malfunctions or data corruption that would skew analysis. Tracking exclusions enables data quality monitoring and debugging.
+     - Temperature: no limits (can be negative in winter)
+     - Relative Humidity: ≥0% (no upper limit)
+     - Absolute Humidity: ≥0 g/m³ (no upper limit)
+   - Timestamp integrity: rows with date-only timestamps (YYYY-MM-DD) or unparseable timestamps are excluded.
+   - **Excluded records tracking**: All dropped records (empty rows + outliers + timestamp integrity) are captured with exclusion reasons and saved to `data/processed/air_quality_excluded.csv` for audit purposes.
+   - Rationale: These ranges represent realistic physical limits; values outside indicate sensor malfunctions or data corruption that would skew analysis. Temperature has no limits to preserve all weather conditions including winter temperatures. Other environmental parameters only exclude negative values to preserve extreme weather events while still catching invalid readings. Tracking exclusions enables data quality monitoring and debugging.
 
 5. Feature engineering (lightweight)
    - Temporal: hour, day_of_week, month, season — captures daily/weekly/seasonal patterns.
@@ -82,7 +83,7 @@ Steps:
 - Outlier filter using expected ranges.
 
 Temporal fields:
-- timestamp parsed; derived features: hour, day_of_week, month, season.
+- only fully qualified timestamps (with time) are retained; derived features: hour, day_of_week, month, season.
 
 ## 4) Business Justification Summary
 
