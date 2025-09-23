@@ -46,7 +46,7 @@ CONSUMER_CONFIG = {
 # Data Processing Settings
 DATA_CONFIG = {
     'data_file': '../data/AirQualityUCI.csv',
-    'simulation_speed': 100000.0,  # 10,000x faster than real-time for ultra-fast processing
+    'simulation_speed': 1000000.0,  # 10,000x faster than real-time for ultra-fast processing
     'batch_size': 100,
     'missing_value_indicator': -200,
     'log_interval': 100,  # Log progress every N messages

@@ -25,6 +25,17 @@ from scipy import stats
 from scipy.stats import pearsonr
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
+import sys, os
+# Ensure project root is on path to import phase_3 modules when running from Phase 2
+_CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_CURRENT_DIR)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+try:
+    from phase_3_predictive_analytics.predictors import predict_lr_next_6, predict_sarima_next_6
+except ModuleNotFoundError:
+    # Fallback to relative import if package-style import fails
+    from ..phase_3_predictive_analytics.predictors import predict_lr_next_6, predict_sarima_next_6  # type: ignore
 
 # Import analytics module from same directory
 from streaming_analytics import StreamingAnalytics
@@ -915,7 +926,7 @@ def main():
         )
     
     # Simple tab selection - let Streamlit handle the state
-    tab_names = ["📈 Time Series", "📊 Statistics", "🔗 Correlations", "🚨 Anomalies", "📊 Patterns", "🔍 Outliers"]
+    tab_names = ["📈 Time Series", "📊 Statistics", "🔗 Correlations", "🚨 Anomalies", "📊 Patterns", "🔍 Outliers", "🔮 Forecasts"]
     
     # Tab selector in sidebar
     selected_tab = st.sidebar.radio(
@@ -1201,6 +1212,156 @@ def main():
                                         st.write(f"  IQR: {IQR:.2f}, bounds: [{Q1-1.5*IQR:.2f}, {Q3+1.5*IQR:.2f}]")
             else:
                 st.warning("Insufficient pollutant data for outlier detection")
+
+    elif selected_tab == "🔮 Forecasts":
+        st.header("Next 6 Hours Forecasts (NOx)")
+
+        if df_filtered.empty:
+            st.info("No data available to generate forecasts.")
+        else:
+            # Resolve models dir from project root to avoid cwd issues
+            models_dir = os.path.join(_PROJECT_ROOT, "phase_3_predictive_analytics", "models")
+            lr_df = pd.DataFrame()
+            sar_df = pd.DataFrame()
+            lr_model_path = os.path.join(models_dir, "lr", "model.pkl")
+            sar_model_path = os.path.join(models_dir, "sarima", "model.pkl")
+            
+            # Load model metrics
+            lr_metrics_path = os.path.join(models_dir, "lr", "metrics.json")
+            sar_metrics_path = os.path.join(models_dir, "sarima", "metrics.json")
+            
+            # Display model performance metrics
+            st.subheader("Model Performance Metrics")
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                st.markdown("**Linear Regression Model**")
+                if os.path.exists(lr_metrics_path):
+                    try:
+                        import json
+                        with open(lr_metrics_path, 'r') as f:
+                            lr_metrics = json.load(f)
+                        
+                        test_metrics = lr_metrics.get('test', {})
+                        baseline_metrics = lr_metrics.get('test', {})
+                        
+                        st.metric("MAE", f"{test_metrics.get('mae', 0):.1f}", 
+                                delta=f"{baseline_metrics.get('mae_baseline', 0) - test_metrics.get('mae', 0):.1f} improvement")
+                        st.metric("RMSE", f"{test_metrics.get('rmse', 0):.1f}", 
+                                delta=f"{baseline_metrics.get('rmse_baseline', 0) - test_metrics.get('rmse', 0):.1f} improvement")
+                        st.metric("R²", f"{test_metrics.get('r2', 0):.3f}")
+                        st.metric("sMAPE", f"{test_metrics.get('smape', 0):.1f}%")
+                        
+                        # Statistical significance
+                        sig_test = test_metrics.get('significance_test', {})
+                        if sig_test and 'significant' in sig_test:
+                            significance_text = "✅ Significant" if sig_test['significant'] == 1 else "❌ Not significant"
+                            p_value = sig_test.get('p_value', 0)
+                            st.metric("Statistical Significance", significance_text, 
+                                    delta=f"p={p_value:.4f}")
+                        
+                        # Model info
+                        data_summary = lr_metrics.get('data_summary', {})
+                        st.caption(f"Features: {data_summary.get('features', 0)} | Test samples: {data_summary.get('test', {}).get('rows', 0)}")
+                        
+                    except Exception as e:
+                        st.error(f"Failed to load LR metrics: {e}")
+                else:
+                    st.info("LR metrics not available")
+            
+            with col2:
+                st.markdown("**SARIMA Model**")
+                if os.path.exists(sar_metrics_path):
+                    try:
+                        import json
+                        with open(sar_metrics_path, 'r') as f:
+                            sar_metrics = json.load(f)
+                        
+                        test_metrics = sar_metrics.get('test', {})
+                        baseline_metrics = sar_metrics.get('test', {})
+                        
+                        st.metric("MAE", f"{test_metrics.get('mae', 0):.1f}", 
+                                delta=f"{baseline_metrics.get('mae_baseline', 0) - test_metrics.get('mae', 0):.1f} improvement")
+                        st.metric("RMSE", f"{test_metrics.get('rmse', 0):.1f}", 
+                                delta=f"{baseline_metrics.get('rmse_baseline', 0) - test_metrics.get('rmse', 0):.1f} improvement")
+                        st.metric("R²", f"{test_metrics.get('r2', 0):.3f}")
+                        st.metric("sMAPE", f"{test_metrics.get('smape', 0):.1f}%")
+                        
+                        # Statistical significance
+                        sig_test = test_metrics.get('significance_test', {})
+                        if sig_test and 'significant' in sig_test:
+                            significance_text = "✅ Significant" if sig_test['significant'] == 1 else "❌ Not significant"
+                            p_value = sig_test.get('p_value', 0)
+                            st.metric("Statistical Significance", significance_text, 
+                                    delta=f"p={p_value:.4f}")
+                        
+                        # Model info
+                        model_config = sar_metrics.get('model', {})
+                        order = model_config.get('order', [])
+                        seasonal_order = model_config.get('seasonal_order', [])
+                        st.caption(f"Order: {order} × {seasonal_order}")
+                        
+                    except Exception as e:
+                        st.error(f"Failed to load SARIMA metrics: {e}")
+                else:
+                    st.info("SARIMA metrics not available")
+            
+            st.markdown("---")
+
+            # Generate predictions with safeguards
+            try:
+                if os.path.exists(lr_model_path):
+                    lr_df = predict_lr_next_6(df_filtered, models_dir)
+                else:
+                    st.info("LR model not found. Train it first to enable LR forecasts.")
+            except Exception as e:
+                st.warning(f"LR forecast failed: {e}")
+
+            try:
+                if os.path.exists(sar_model_path):
+                    sar_df = predict_sarima_next_6(df_filtered, models_dir)
+                else:
+                    st.info("SARIMA model not found. Train it first to enable SARIMA forecasts.")
+            except Exception as e:
+                st.warning(f"SARIMA forecast failed: {e}")
+
+            if (lr_df is None or lr_df.empty) and (sar_df is None or sar_df.empty):
+                st.info("Forecast models not found or insufficient history to predict.")
+            else:
+                # Plot recent NOx plus forecasts
+                nox_series = pd.to_numeric(df_filtered.get('no2_gt') if 'nox_gt' not in df_filtered.columns else df_filtered['nox_gt'], errors='coerce')
+                recent_mask = df_filtered['datetime'] >= (df_filtered['datetime'].max() - pd.Timedelta(hours=48))
+                base_x = df_filtered.loc[recent_mask, 'datetime']
+                base_y = nox_series.loc[recent_mask]
+
+                fig = go.Figure()
+                fig.add_trace(go.Scatter(x=base_x, y=base_y, mode='lines', name='NOx (last 48h)', line=dict(color='#2ca02c', width=2)))
+
+                if lr_df is not None and not lr_df.empty:
+                    fig.add_trace(go.Scatter(x=lr_df['datetime'], y=lr_df['lr_pred'], mode='lines+markers', name='LR t+6', line=dict(color='#9467bd', dash='dash')))
+
+                if sar_df is not None and not sar_df.empty:
+                    fig.add_trace(go.Scatter(x=sar_df['datetime'], y=sar_df['sarima_mean'], mode='lines+markers', name='SARIMA mean', line=dict(color='#000000', dash='dot')))
+                    fig.add_trace(go.Scatter(x=sar_df['datetime'], y=sar_df['sarima_lo'], mode='lines', name='PI low', line=dict(color='rgba(0,0,0,0.3)', dash='dot'), showlegend=False))
+                    fig.add_trace(go.Scatter(x=sar_df['datetime'], y=sar_df['sarima_hi'], mode='lines', name='PI high', line=dict(color='rgba(0,0,0,0.3)', dash='dot'), fill='tonexty', fillcolor='rgba(0,0,0,0.08)', showlegend=False))
+
+                fig.update_layout(title="NOx Forecasts for Next 6 Hours", xaxis_title="Time", yaxis_title="NOx", height=400)
+                st.plotly_chart(fig, width='stretch', key="forecasts_chart")
+
+                # Table view
+                st.subheader("Forecast Table")
+                table = pd.DataFrame()
+                if lr_df is not None and not lr_df.empty:
+                    table = lr_df.rename(columns={'lr_pred': 'LR t+6'})
+                if sar_df is not None and not sar_df.empty:
+                    if table.empty:
+                        table = sar_df.copy()
+                    else:
+                        table = table.merge(sar_df, on='datetime', how='outer')
+                if not table.empty:
+                    st.dataframe(table, width='stretch')
+                else:
+                    st.info("No forecast rows available.")
     
     # Footer
     st.markdown("---")

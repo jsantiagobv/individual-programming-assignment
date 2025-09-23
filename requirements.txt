@@ -16,3 +16,4 @@ scipy
 joblib
 python-dateutil
 pytz
+xgboost

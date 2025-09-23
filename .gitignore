@@ -55,6 +55,9 @@ data/cache/
 models/saved/*
 !models/saved/.gitkeep
 
+# Exclude trained model artifacts (too large for GitHub)
+phase_3_predictive_analytics/models/**/*.pkl
+
 # Logs
 *.log
 logs/
