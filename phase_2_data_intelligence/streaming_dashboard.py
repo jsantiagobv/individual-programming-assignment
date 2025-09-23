@@ -22,6 +22,7 @@ import os
 import sys
 from datetime import datetime, timedelta
 from scipy import stats
+from scipy.stats import pearsonr
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
 
@@ -122,7 +123,7 @@ def create_stacked_timeseries(df: pd.DataFrame):
                 height=300,
                 margin=dict(l=40, r=20, t=60, b=40)
             )
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width='stretch', key=f"timeseries_{col}")
 
 def create_correlation_heatmap_from_df(df: pd.DataFrame):
     """Create correlation heatmap for pollutants from filtered DataFrame."""
@@ -136,15 +137,60 @@ def create_correlation_heatmap_from_df(df: pd.DataFrame):
     if len(numeric_df) < 2:
         return None
     corr_matrix = numeric_df.corr()
-    fig = px.imshow(
+
+    # Compute pairwise Pearson p-values matrix
+    cols = list(numeric_df.columns)
+    pval_matrix = pd.DataFrame(np.ones((len(cols), len(cols))), index=cols, columns=cols)
+    for i, ci in enumerate(cols):
+        for j, cj in enumerate(cols):
+            if i < j:
+                r, p = pearsonr(numeric_df[ci], numeric_df[cj])
+                pval_matrix.loc[ci, cj] = p
+                pval_matrix.loc[cj, ci] = p
+            elif i == j:
+                pval_matrix.loc[ci, cj] = 0.0
+
+    # FDR (Benjamini-Hochberg) correction over upper triangle (excluding diagonal)
+    upper_mask = np.triu(np.ones_like(pval_matrix.values, dtype=bool), k=1)
+    pvals = pval_matrix.values[upper_mask]
+    if pvals.size > 0:
+        order = np.argsort(pvals)
+        ranked_p = pvals[order]
+        m = float(len(ranked_p))
+        qvals_sorted = ranked_p * m / (np.arange(1, len(ranked_p) + 1))
+        # enforce monotonicity
+        qvals_sorted = np.minimum.accumulate(qvals_sorted[::-1])[::-1]
+        qvals = np.empty_like(pvals)
+        qvals[order] = np.clip(qvals_sorted, 0, 1)
+        qval_matrix = pd.DataFrame(np.ones_like(pval_matrix.values), index=cols, columns=cols, dtype=float)
+        qval_array = qval_matrix.values
+        qval_array[upper_mask] = qvals
+        # Symmetrize by taking elementwise min with transpose
+        qval_sym = np.minimum(qval_array, qval_array.T)
+        qval_matrix.iloc[:, :] = qval_sym
+    else:
+        qval_matrix = pval_matrix.copy()
+
+    # Build two heatmaps: correlations and q-values (FDR-adjusted p-values)
+    corr_fig = px.imshow(
         corr_matrix,
         text_auto=True,
         aspect="auto",
         color_continuous_scale="RdBu_r",
         title="Pollutant Correlation Matrix (Selected Range)"
     )
-    fig.update_layout(height=400)
-    return fig
+    corr_fig.update_layout(height=400)
+
+    qval_fig = px.imshow(
+        qval_matrix,
+        text_auto=True,
+        aspect="auto",
+        color_continuous_scale="Viridis_r",
+        title="Correlation Significance (FDR-adjusted q-values)"
+    )
+    qval_fig.update_layout(height=400)
+
+    return corr_fig, qval_fig
 
 def create_anomaly_plot(analytics):
     """Create anomaly detection visualization."""
@@ -188,58 +234,370 @@ def create_anomaly_plot(analytics):
     
     return fig
 
+def create_statistics_summary(df: pd.DataFrame):
+    """Create comprehensive statistics summary for all pollutants."""
+    if df.empty:
+        return None, None, None
+    
+    # Define pollutant columns, display names, and units
+    pollutant_info = {
+        'co_gt': {'name': 'CO (Carbon Monoxide)', 'unit': 'mg/m³', 'color': '#1f77b4'},
+        'nox_gt': {'name': 'NOx (Nitrogen Oxides)', 'unit': 'ppb', 'color': '#ff7f0e'},
+        'no2_gt': {'name': 'NO2 (Nitrogen Dioxide)', 'unit': 'µg/m³', 'color': '#2ca02c'},
+        'c6h6_gt': {'name': 'Benzene', 'unit': 'µg/m³', 'color': '#d62728'}
+    }
+    
+    pollutant_columns = list(pollutant_info.keys())
+    pollutant_names = [info['name'] for info in pollutant_info.values()]
+    pollutant_colors = [info['color'] for info in pollutant_info.values()]
+    
+    # Calculate comprehensive statistics for each pollutant
+    stats_data = []
+    
+    for col in pollutant_columns:
+        if col in df.columns:
+            info = pollutant_info[col]
+            name = info['name']
+            unit = info['unit']
+            color = info['color']
+            
+            # Convert to numeric and remove NaN values
+            values = pd.to_numeric(df[col], errors='coerce').dropna()
+            
+            if len(values) > 0:
+                stats = {
+                    'Pollutant': name,
+                    'Unit': unit,
+                    'Count': len(values),
+                    'Mean': values.mean(),
+                    'Median': values.median(),
+                    'Std Dev': values.std(),
+                    'Variance': values.var(),
+                    'Min': values.min(),
+                    'Max': values.max(),
+                    'Q1 (25%)': values.quantile(0.25),
+                    'Q3 (75%)': values.quantile(0.75),
+                    'IQR': values.quantile(0.75) - values.quantile(0.25),
+                    'Skewness': values.skew(),
+                    'Kurtosis': values.kurtosis(),
+                    'Range': values.max() - values.min(),
+                    'CV (%)': (values.std() / values.mean() * 100) if values.mean() != 0 else 0
+                }
+                stats_data.append(stats)
+    
+    if not stats_data:
+        return None, None, None
+    
+    # Create statistics DataFrame
+    stats_df = pd.DataFrame(stats_data)
+    
+    # Create box plot for distribution visualization
+    box_fig = go.Figure()
+    
+    for col in pollutant_columns:
+        if col in df.columns:
+            info = pollutant_info[col]
+            name = info['name']
+            unit = info['unit']
+            color = info['color']
+            
+            values = pd.to_numeric(df[col], errors='coerce').dropna()
+            if len(values) > 0:
+                box_fig.add_trace(go.Box(
+                    y=values,
+                    name=f"{name} ({unit})",
+                    marker_color=color,
+                    boxpoints='outliers',
+                    jitter=0.3,
+                    pointpos=-1.8
+                ))
+    
+    box_fig.update_layout(
+        title="Pollutant Distributions (Box Plots) - Note: Different Units",
+        yaxis_title="Concentration",
+        height=500,
+        showlegend=True,
+        boxmode='group'
+    )
+    
+    # Create summary metrics visualization
+    metrics_fig = go.Figure()
+    
+    # Prepare data for metrics chart
+    pollutants = stats_df['Pollutant'].tolist()
+    means = stats_df['Mean'].tolist()
+    stds = stats_df['Std Dev'].tolist()
+    
+    # Add mean values
+    metrics_fig.add_trace(go.Bar(
+        name='Mean',
+        x=pollutants,
+        y=means,
+        marker_color=['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728'][:len(pollutants)],
+        error_y=dict(type='data', array=stds, visible=True),
+        text=[f'{m:.1f}' for m in means],
+        textposition='auto'
+    ))
+    
+    metrics_fig.update_layout(
+        title="Average Pollutant Levels with Standard Deviation - ⚠️ Different Units",
+        xaxis_title="Pollutant",
+        yaxis_title="Concentration (Mixed Units)",
+        height=400,
+        showlegend=False
+    )
+    
+    return stats_df, box_fig, metrics_fig
+
+def create_temporal_patterns_from_df(df: pd.DataFrame):
+    """Create temporal pattern analysis directly from filtered DataFrame."""
+    if df.empty or 'datetime' not in df.columns:
+        return None
+    
+    # Define pollutants and their colors
+    pollutants = [
+        ('co_gt', 'CO', '#1f77b4'),
+        ('nox_gt', 'NOx', '#ff7f0e'),
+        ('no2_gt', 'NO2', '#2ca02c'),
+        ('c6h6_gt', 'Benzene', '#d62728')
+    ]
+    
+    # Check which pollutants are available
+    available_pollutants = []
+    for pollutant_code, pollutant_name, color in pollutants:
+        if pollutant_code in df.columns:
+            available_pollutants.append((pollutant_code, pollutant_name, color))
+    
+    if not available_pollutants:
+        return None
+    
+    # Extract hour and day of week from datetime
+    df_analysis = df.copy()
+    df_analysis['hour'] = df_analysis['datetime'].dt.hour
+    df_analysis['day_of_week'] = df_analysis['datetime'].dt.dayofweek
+    
+    # Create separate figures for independent legends
+    from plotly.subplots import make_subplots
+    
+    # Hourly patterns figure
+    hourly_fig = go.Figure()
+    for pollutant_code, pollutant_name, color in available_pollutants:
+        # Convert to numeric and remove NaN values
+        pollutant_values = pd.to_numeric(df_analysis[pollutant_code], errors='coerce')
+        df_analysis[f'{pollutant_code}_numeric'] = pollutant_values
+        
+        # Group by hour and calculate mean
+        hourly_means = df_analysis.groupby('hour')[f'{pollutant_code}_numeric'].mean()
+        
+        if not hourly_means.empty:
+            hours = hourly_means.index.tolist()
+            values = hourly_means.values.tolist()
+            
+            hourly_fig.add_trace(
+                go.Scatter(
+                    x=hours,
+                    y=values,
+                    mode='lines+markers',
+                    name=pollutant_name,
+                    line=dict(color=color, width=2)
+                )
+            )
+    
+    hourly_fig.update_layout(
+        title="Hourly Patterns",
+        xaxis_title="Hour of Day",
+        yaxis_title="Average Pollutant Level",
+        height=400,
+        showlegend=True
+    )
+    
+    # Daily patterns figure
+    daily_fig = go.Figure()
+    for pollutant_code, pollutant_name, color in available_pollutants:
+        # Group by day of week and calculate mean
+        daily_means = df_analysis.groupby('day_of_week')[f'{pollutant_code}_numeric'].mean()
+        
+        if not daily_means.empty:
+            days = daily_means.index.tolist()
+            values = daily_means.values.tolist()
+            day_names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+            
+            daily_fig.add_trace(
+                go.Scatter(
+                    x=[day_names[d] for d in days],
+                    y=values,
+                    mode='lines+markers',
+                    name=pollutant_name,
+                    line=dict(color=color, width=2)
+                )
+            )
+    
+    daily_fig.update_layout(
+        title="Daily Patterns",
+        xaxis_title="Day of Week",
+        yaxis_title="Average Pollutant Level",
+        height=400,
+        showlegend=True
+    )
+    
+    # Seasonal patterns figure
+    seasonal_fig = go.Figure()
+    
+    # Add seasonal background colors - more distinct and vibrant
+    seasonal_colors = {
+        'Winter': 'rgba(100, 149, 237, 0.25)',  # Cornflower blue
+        'Spring': 'rgba(50, 205, 50, 0.25)',    # Lime green
+        'Summer': 'rgba(255, 165, 0, 0.25)',    # Orange
+        'Fall': 'rgba(255, 69, 0, 0.25)'         # Red orange
+    }
+    
+    # Add seasonal background rectangles with slight overlaps to cover entire year
+    seasonal_fig.add_vrect(x0="Dec", x1="Mar", fillcolor=seasonal_colors['Winter'], 
+                          layer="below", line_width=0, annotation_text="Winter<br>(Dec-Feb)", 
+                          annotation_position="top left", annotation_font_size=10)
+    seasonal_fig.add_vrect(x0="Mar", x1="Jun", fillcolor=seasonal_colors['Spring'], 
+                          layer="below", line_width=0, annotation_text="Spring<br>(Mar-May)", 
+                          annotation_position="top left", annotation_font_size=10)
+    seasonal_fig.add_vrect(x0="Jun", x1="Sep", fillcolor=seasonal_colors['Summer'], 
+                          layer="below", line_width=0, annotation_text="Summer<br>(Jun-Aug)", 
+                          annotation_position="top left", annotation_font_size=10)
+    seasonal_fig.add_vrect(x0="Sep", x1="Dec", fillcolor=seasonal_colors['Fall'], 
+                          layer="below", line_width=0, annotation_text="Fall<br>(Sep-Nov)", 
+                          annotation_position="top left", annotation_font_size=10)
+    
+    for pollutant_code, pollutant_name, color in available_pollutants:
+        # Group by month and calculate mean
+        monthly_means = df_analysis.groupby(df_analysis['datetime'].dt.month)[f'{pollutant_code}_numeric'].mean()
+        
+        if not monthly_means.empty:
+            months = monthly_means.index.tolist()
+            values = monthly_means.values.tolist()
+            month_names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
+                          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+            
+            seasonal_fig.add_trace(
+                go.Scatter(
+                    x=[month_names[m-1] for m in months],
+                    y=values,
+                    mode='lines+markers',
+                    name=pollutant_name,
+                    line=dict(color=color, width=3),
+                    marker=dict(size=8)
+                )
+            )
+    
+    seasonal_fig.update_layout(
+        title="Seasonal Patterns (Monthly) - How pollutants vary across seasons",
+        xaxis_title="Month",
+        yaxis_title="Average Pollutant Level",
+        height=450,
+        showlegend=True,
+        hovermode='x unified',
+        annotations=[
+            dict(
+                x=0.02, y=0.98,
+                xref='paper', yref='paper',
+                text="<b>Seasonal Coverage:</b><br>• Winter: Dec-Mar (includes Dec-Feb)<br>• Spring: Mar-Jun (includes Mar-May)<br>• Summer: Jun-Sep (includes Jun-Aug)<br>• Fall: Sep-Dec (includes Sep-Nov)",
+                showarrow=False,
+                font=dict(size=10, color="gray"),
+                bgcolor="rgba(255,255,255,0.8)",
+                bordercolor="gray",
+                borderwidth=1
+            )
+        ]
+    )
+    
+    return hourly_fig, daily_fig, seasonal_fig
+
 def create_temporal_patterns(analytics):
-    """Create temporal pattern analysis."""
+    """Create temporal pattern analysis for all pollutants."""
     patterns = analytics.current_stats.get('temporal_patterns', {})
     
     if not patterns:
         return None
     
+    # Define pollutants and their colors
+    pollutants = [
+        ('co_gt', 'CO', '#1f77b4'),
+        ('nox_gt', 'NOx', '#ff7f0e'),
+        ('no2_gt', 'NO2', '#2ca02c'),
+        ('c6h6_gt', 'Benzene', '#d62728')
+    ]
+    
+    # Check which patterns are available
+    available_patterns = []
+    for pollutant_code, pollutant_name, color in pollutants:
+        hourly_key = f'hourly_{pollutant_code}_pattern'
+        daily_key = f'daily_{pollutant_code}_pattern'
+        if hourly_key in patterns or daily_key in patterns:
+            available_patterns.append((pollutant_code, pollutant_name, color))
+    
+    if not available_patterns:
+        return None
+    
+    # Create subplots - 2 columns for hourly and daily patterns
     fig = make_subplots(
         rows=1, cols=2,
-        subplot_titles=('Hourly CO Pattern', 'Daily CO Pattern'),
+        subplot_titles=('Hourly Patterns', 'Daily Patterns'),
         horizontal_spacing=0.1
     )
     
-    # Hourly pattern
-    if 'hourly_co_pattern' in patterns:
-        hours = list(patterns['hourly_co_pattern'].keys())
-        values = list(patterns['hourly_co_pattern'].values())
-        
-        fig.add_trace(
-            go.Scatter(
-                x=hours,
-                y=values,
-                mode='lines+markers',
-                name='Hourly CO',
-                line=dict(color='#1f77b4', width=3)
-            ),
-            row=1, col=1
-        )
+    # Hourly patterns
+    for pollutant_code, pollutant_name, color in available_patterns:
+        hourly_key = f'hourly_{pollutant_code}_pattern'
+        if hourly_key in patterns:
+            hours = list(patterns[hourly_key].keys())
+            values = list(patterns[hourly_key].values())
+            
+            fig.add_trace(
+                go.Scatter(
+                    x=hours,
+                    y=values,
+                    mode='lines+markers',
+                    name=f'Hourly {pollutant_name}',
+                    line=dict(color=color, width=2)
+                ),
+                row=1, col=1
+            )
     
-    # Daily pattern
-    if 'daily_co_pattern' in patterns:
-        days = list(patterns['daily_co_pattern'].keys())
-        values = list(patterns['daily_co_pattern'].values())
-        day_names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-        
-        fig.add_trace(
-            go.Scatter(
-                x=[day_names[d] for d in days],
-                y=values,
-                mode='lines+markers',
-                name='Daily CO',
-                line=dict(color='#ff7f0e', width=3)
-            ),
-            row=1, col=2
-        )
+    # Daily patterns
+    for pollutant_code, pollutant_name, color in available_patterns:
+        daily_key = f'daily_{pollutant_code}_pattern'
+        if daily_key in patterns:
+            days = list(patterns[daily_key].keys())
+            values = list(patterns[daily_key].values())
+            day_names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+            
+            fig.add_trace(
+                go.Scatter(
+                    x=[day_names[d] for d in days],
+                    y=values,
+                    mode='lines+markers',
+                    name=f'Daily {pollutant_name}',
+                    line=dict(color=color, width=2)
+                ),
+                row=1, col=2
+            )
     
     fig.update_layout(
-        height=400,
-        title_text="Temporal Patterns in CO Levels",
+        height=800,
+        title_text="Temporal Patterns in Pollutant Levels",
         title_x=0.5,
-        showlegend=False
+        showlegend=True,
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1
+        )
     )
+    
+    # Update axes labels
+    fig.update_xaxes(title_text="Hour of Day", row=1, col=1)
+    fig.update_xaxes(title_text="Day of Week", row=2, col=1)
+    fig.update_yaxes(title_text="Average Pollutant Level", row=1, col=1)
+    fig.update_yaxes(title_text="Average Pollutant Level", row=2, col=1)
     
     return fig
 
@@ -475,6 +833,10 @@ def main():
     if 'last_refresh' not in st.session_state:
         st.session_state.last_refresh = time.time()
     
+    # Initialize active tab state
+    if 'active_tab' not in st.session_state:
+        st.session_state.active_tab = 0  # Default to first tab (Time Series)
+    
     # Header
     st.markdown('<h1 class="main-header">🌍 Air Quality Streaming Analytics Dashboard</h1>', 
                 unsafe_allow_html=True)
@@ -487,11 +849,20 @@ def main():
     
     # Time range selector
     csv_path = "../phase_1_streaming_infrastructure/data/processed/air_quality_clean.csv"
+    
+    # Initialize time range in session state
+    if 'time_range' not in st.session_state:
+        st.session_state.time_range = "Last 30 days"
+    
     range_key = st.sidebar.selectbox(
         "Time range",
         options=["Today", "Last 7 days", "Last 30 days", "Last 365 days", "All data"],
-        index=2
+        index=["Today", "Last 7 days", "Last 30 days", "Last 365 days", "All data"].index(st.session_state.time_range)
     )
+    
+    # Update session state when time range changes
+    if range_key != st.session_state.time_range:
+        st.session_state.time_range = range_key
 
     # Auto-refresh toggle
     auto_refresh = st.sidebar.checkbox("Auto-refresh (every 5 seconds)", value=True)
@@ -543,10 +914,18 @@ def main():
             delta=None
         )
     
-    # Main content tabs
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(["📈 Time Series", "🔗 Correlations", "🚨 Anomalies", "📊 Patterns", "🔍 Outliers"])
+    # Simple tab selection - let Streamlit handle the state
+    tab_names = ["📈 Time Series", "📊 Statistics", "🔗 Correlations", "🚨 Anomalies", "📊 Patterns", "🔍 Outliers"]
     
-    with tab1:
+    # Tab selector in sidebar
+    selected_tab = st.sidebar.radio(
+        "Select View",
+        options=tab_names,
+        key="tab_selector"
+    )
+    
+    # Conditional rendering based on selected tab
+    if selected_tab == "📈 Time Series":
         st.header("Real-Time Pollutant Levels")
         
         # Stacked, full-width time series plots for selected range
@@ -556,23 +935,81 @@ def main():
             st.caption(f"Showing: {range_key} | Records: {len(df_filtered):,}")
             create_stacked_timeseries(df_filtered)
     
-    with tab2:
+    elif selected_tab == "📊 Statistics":
+        st.header("Pollutant Statistics Summary")
+        
+        if df_filtered.empty:
+            st.info("No data available for statistical analysis in the selected range.")
+        else:
+            st.caption(f"Statistical analysis for: {range_key} | Records: {len(df_filtered):,}")
+            
+            # Get statistics summary
+            stats_result = create_statistics_summary(df_filtered)
+            if stats_result[0] is not None:
+                stats_df, box_fig, metrics_fig = stats_result
+                
+                # Display summary metrics
+                st.subheader("📈 Summary Metrics")
+                col1, col2, col3, col4 = st.columns(4)
+                
+                with col1:
+                    st.metric("Total Records", f"{len(df_filtered):,}")
+                with col2:
+                    st.metric("Pollutants Analyzed", len(stats_df))
+                with col3:
+                    st.metric("Data Points", f"{stats_df['Count'].sum():,}")
+                with col4:
+                    avg_cv = stats_df['CV (%)'].mean()
+                    st.metric("Average CV", f"{avg_cv:.1f}%")
+                
+                # Display charts
+                st.subheader("📊 Visualizations")
+                
+                # Add unit warning
+                st.warning("⚠️ **Important**: Pollutants are measured in different units - direct comparison may be misleading!")
+                
+                st.plotly_chart(metrics_fig, width='stretch', key="stats_metrics")
+                st.plotly_chart(box_fig, width='stretch', key="stats_boxplot")
+                
+                # Detailed statistics table (restored)
+                st.subheader("📋 Detailed Statistics")
+                display_stats = stats_df.copy()
+                numeric_cols = [
+                    'Mean', 'Median', 'Std Dev', 'Variance', 'Min', 'Max',
+                    'Q1 (25%)', 'Q3 (75%)', 'IQR', 'Skewness', 'Kurtosis', 'Range', 'CV (%)'
+                ]
+                for col in numeric_cols:
+                    if col in display_stats.columns:
+                        display_stats[col] = display_stats[col].round(3)
+                st.dataframe(display_stats, width='stretch')
+            else:
+                st.info("Insufficient data for statistical analysis.")
+    
+    elif selected_tab == "🔗 Correlations":
         st.header("Pollutant Correlations")
         
-        # Correlation heatmap for selected range
-        corr_fig = create_correlation_heatmap_from_df(df_filtered)
-        if corr_fig:
-            st.plotly_chart(corr_fig, use_container_width=True)
+        # Correlation heatmap for selected range with significance
+        result = create_correlation_heatmap_from_df(df_filtered)
+        if result:
+            if isinstance(result, tuple):
+                corr_fig, qval_fig = result
+                cols = st.columns(2)
+                with cols[0]:
+                    st.plotly_chart(corr_fig, width='stretch', key="corr_heatmap")
+                with cols[1]:
+                    st.plotly_chart(qval_fig, width='stretch', key="corr_qvals")
+            else:
+                st.plotly_chart(result, width='stretch', key="corr_heatmap")
         else:
             st.info("Insufficient data for correlation analysis in the selected range.")
     
-    with tab3:
+    elif selected_tab == "🚨 Anomalies":
         st.header("Anomaly Detection")
         
         # Anomaly plot
         anomaly_fig = create_anomaly_plot(analytics)
         if anomaly_fig:
-            st.plotly_chart(anomaly_fig, use_container_width=True)
+            st.plotly_chart(anomaly_fig, width='stretch', key="anomaly_scatter")
         else:
             st.success("No anomalies detected in recent data.")
         
@@ -581,19 +1018,27 @@ def main():
         if anomalies:
             st.subheader("Anomaly Details")
             anomaly_df = pd.DataFrame(anomalies)
-            st.dataframe(anomaly_df, use_container_width=True)
+            st.dataframe(anomaly_df, width='stretch')
     
-    with tab4:
+    elif selected_tab == "📊 Patterns":
         st.header("Temporal Patterns")
         
-        # Temporal patterns
-        patterns_fig = create_temporal_patterns(analytics)
-        if patterns_fig:
-            st.plotly_chart(patterns_fig, use_container_width=True)
+        if df_filtered.empty:
+            st.info("No data available for temporal pattern analysis in the selected range.")
         else:
-            st.info("Insufficient data for temporal pattern analysis.")
+            st.caption(f"Analyzing patterns in: {range_key} | Records: {len(df_filtered):,}")
+            
+            # Use the new function that works with filtered data
+            patterns_result = create_temporal_patterns_from_df(df_filtered)
+            if patterns_result:
+                hourly_fig, daily_fig, seasonal_fig = patterns_result
+                st.plotly_chart(hourly_fig, width='stretch', key="patterns_hourly")
+                st.plotly_chart(daily_fig, width='stretch', key="patterns_daily")
+                st.plotly_chart(seasonal_fig, width='stretch', key="patterns_seasonal")
+            else:
+                st.info("Insufficient data for temporal pattern analysis.")
     
-    with tab5:
+    elif selected_tab == "🔍 Outliers":
         st.header("Outlier Detection")
         
         if df_filtered.empty:
@@ -714,11 +1159,11 @@ def main():
                     # Show outlier visualization
                     outlier_fig = create_outlier_visualization(df_filtered, outliers_df, detection_method)
                     if outlier_fig:
-                        st.plotly_chart(outlier_fig, use_container_width=True)
+                        st.plotly_chart(outlier_fig, width='stretch', key="outliers_ts")
                     
                     # Show outlier details table
                     st.subheader("Outlier Details")
-                    st.dataframe(outliers_df, use_container_width=True)
+                    st.dataframe(outliers_df, width='stretch')
                     
                     # Download button
                     csv = outliers_df.to_csv(index=False)
@@ -765,16 +1210,26 @@ def main():
         f" | **Last Update**: {summary_stats['last_update'] or 'Never'}"
     )
     
-    # Auto-refresh logic - only rerun if auto-refresh is enabled and enough time has passed
+    # Auto-refresh logic - proper timing control
     if auto_refresh:
         current_time = time.time()
-        if current_time - st.session_state.last_refresh >= refresh_interval:
+        time_since_refresh = current_time - st.session_state.last_refresh
+        
+        if time_since_refresh >= refresh_interval:
             st.session_state.last_refresh = current_time
             st.rerun()
         else:
-            # Use placeholder to prevent immediate rerun
-            remaining_time = refresh_interval - (current_time - st.session_state.last_refresh)
-            st.sidebar.caption(f"Next refresh in {remaining_time:.1f}s")
+            # Show countdown timer
+            remaining_time = refresh_interval - time_since_refresh
+            st.sidebar.caption(f"⏱️ Next refresh in {remaining_time:.1f}s")
+            
+            # Create a placeholder for auto-refresh
+            placeholder = st.empty()
+            placeholder.markdown("")
+            
+            # Sleep for the remaining time and then refresh
+            time.sleep(remaining_time)
+            st.rerun()
 
 if __name__ == "__main__":
     main()

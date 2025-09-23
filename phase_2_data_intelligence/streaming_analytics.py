@@ -222,15 +222,21 @@ class StreamingAnalytics:
             anomaly_indices = values[anomaly_mask].index
             
             for idx in anomaly_indices:
-                if idx < len(window_df):
+                if idx < len(window_df) and idx in values.index:
                     record = window_df.iloc[idx].to_dict()
-                    anomalies.append({
-                        'pollutant': pollutant,
-                        'value': float(values.iloc[idx]),
-                        'z_score': float(z_scores.iloc[idx]),
-                        'timestamp': record.get('timestamp', 'unknown'),
-                        'detected_at': datetime.now().isoformat()
-                    })
+                    try:
+                        anomaly_value = float(values.loc[idx])
+                        anomaly_z_score = float(z_scores.loc[idx])
+                        anomalies.append({
+                            'pollutant': pollutant,
+                            'value': anomaly_value,
+                            'z_score': anomaly_z_score,
+                            'timestamp': record.get('timestamp', 'unknown'),
+                            'detected_at': datetime.now().isoformat()
+                        })
+                    except (IndexError, KeyError):
+                        # Skip this anomaly if we can't access the values
+                        continue
         
         return anomalies
     
@@ -267,15 +273,22 @@ class StreamingAnalytics:
         
         patterns = {}
         
-        # Hourly patterns
-        if 'hour' in window_df.columns:
-            hourly_means = window_df.groupby('hour')['co_gt'].mean()
-            patterns['hourly_co_pattern'] = hourly_means.to_dict()
+        # Define pollutant columns to analyze
+        pollutant_columns = ['co_gt', 'nox_gt', 'no2_gt', 'c6h6_gt']
         
-        # Day of week patterns
+        # Hourly patterns for all pollutants
+        if 'hour' in window_df.columns:
+            for pollutant in pollutant_columns:
+                if pollutant in window_df.columns:
+                    hourly_means = window_df.groupby('hour')[pollutant].mean()
+                    patterns[f'hourly_{pollutant}_pattern'] = hourly_means.to_dict()
+        
+        # Day of week patterns for all pollutants
         if 'day_of_week' in window_df.columns:
-            daily_means = window_df.groupby('day_of_week')['co_gt'].mean()
-            patterns['daily_co_pattern'] = daily_means.to_dict()
+            for pollutant in pollutant_columns:
+                if pollutant in window_df.columns:
+                    daily_means = window_df.groupby('day_of_week')[pollutant].mean()
+                    patterns[f'daily_{pollutant}_pattern'] = daily_means.to_dict()
         
         return patterns
     
