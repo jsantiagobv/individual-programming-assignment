@@ -13,6 +13,6 @@
     "sin_hour",
     "cos_hour"
   ],
-  "selected_algo": "lasso",
-  "selected_alpha": 0.1
+  "selected_algo": "ridge",
+  "selected_alpha": 10.0
 }

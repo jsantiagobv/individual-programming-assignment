@@ -239,7 +239,7 @@ def create_anomaly_plot(analytics):
     fig.update_layout(
         title="Detected Anomalies",
         xaxis_title="Time",
-        yaxis_title="Pollutant Value",
+        yaxis_title="Pollutant Value (Mixed Units)",
         height=400
     )
     
@@ -367,10 +367,10 @@ def create_temporal_patterns_from_df(df: pd.DataFrame):
     
     # Define pollutants and their colors
     pollutants = [
-        ('co_gt', 'CO', '#1f77b4'),
-        ('nox_gt', 'NOx', '#ff7f0e'),
-        ('no2_gt', 'NO2', '#2ca02c'),
-        ('c6h6_gt', 'Benzene', '#d62728')
+        ('co_gt', 'CO (mg/m³)', '#1f77b4'),
+        ('nox_gt', 'NOx (ppb)', '#ff7f0e'),
+        ('no2_gt', 'NO2 (µg/m³)', '#2ca02c'),
+        ('c6h6_gt', 'Benzene (µg/m³)', '#d62728')
     ]
     
     # Check which pollutants are available
@@ -417,7 +417,7 @@ def create_temporal_patterns_from_df(df: pd.DataFrame):
     hourly_fig.update_layout(
         title="Hourly Patterns",
         xaxis_title="Hour of Day",
-        yaxis_title="Average Pollutant Level",
+        yaxis_title="Average Pollutant Level (Mixed Units)",
         height=400,
         showlegend=True
     )
@@ -446,7 +446,7 @@ def create_temporal_patterns_from_df(df: pd.DataFrame):
     daily_fig.update_layout(
         title="Daily Patterns",
         xaxis_title="Day of Week",
-        yaxis_title="Average Pollutant Level",
+        yaxis_title="Average Pollutant Level (Mixed Units)",
         height=400,
         showlegend=True
     )
@@ -500,7 +500,7 @@ def create_temporal_patterns_from_df(df: pd.DataFrame):
     seasonal_fig.update_layout(
         title="Seasonal Patterns (Monthly) - How pollutants vary across seasons",
         xaxis_title="Month",
-        yaxis_title="Average Pollutant Level",
+        yaxis_title="Average Pollutant Level (Mixed Units)",
         height=450,
         showlegend=True,
         hovermode='x unified',
@@ -529,10 +529,10 @@ def create_temporal_patterns(analytics):
     
     # Define pollutants and their colors
     pollutants = [
-        ('co_gt', 'CO', '#1f77b4'),
-        ('nox_gt', 'NOx', '#ff7f0e'),
-        ('no2_gt', 'NO2', '#2ca02c'),
-        ('c6h6_gt', 'Benzene', '#d62728')
+        ('co_gt', 'CO (mg/m³)', '#1f77b4'),
+        ('nox_gt', 'NOx (ppb)', '#ff7f0e'),
+        ('no2_gt', 'NO2 (µg/m³)', '#2ca02c'),
+        ('c6h6_gt', 'Benzene (µg/m³)', '#d62728')
     ]
     
     # Check which patterns are available
