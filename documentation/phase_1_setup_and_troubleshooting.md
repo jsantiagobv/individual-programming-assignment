@@ -1,4 +1,4 @@
-# Phase 1 — Setup, Architecture, and Troubleshooting Guide
+# Phase 1: Setup, Architecture, and Troubleshooting Guide
 
 - **Name:** Santiago Bolaños Vega
 - **Course:** Fundamentals of Operationalizing AI

@@ -28,7 +28,6 @@ The data flow across components is as follows:
 phase_2_data_intelligence/
 ├── streaming_analytics.py    # Core streaming analytics engine (sliding windows, anomalies)
 ├── streaming_dashboard.py    # Streamlit dashboard (visualization & interaction)
-└── README.md                 # This document
 ```
 ## 2) Dashboard Features
 

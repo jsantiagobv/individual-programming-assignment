@@ -6,6 +6,8 @@
 
 ## Executive Summary and Business Context
 
+![Dashboard Overview](../documentation/images/dashboard_main_overview.png)
+
 ### Project Objectives and Business Value Proposition
 
 This project demonstrates the successful implementation of a comprehensive real-time air quality prediction system using Apache Kafka streaming infrastructure, advanced data intelligence analytics, and predictive modeling capabilities. The system addresses critical environmental monitoring needs for urban air quality management, public health protection, and regulatory compliance.
@@ -38,6 +40,8 @@ This project demonstrates the successful implementation of a comprehensive real-
 - **Production Readiness**: Comprehensive logging, error handling, and monitoring capabilities
 
 ## Technical Architecture and Infrastructure Implementation
+
+![Data Flow Diagram](../documentation/images/data_flow_diagram.png)
 
 ### Kafka Ecosystem Design and Configuration Decisions
 

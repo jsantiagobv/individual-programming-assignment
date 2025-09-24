@@ -64,6 +64,8 @@ The analysis establishes a solid foundation for developing accurate, operational
 
 ### 2.1 Cyclical Behaviors and Seasonal Variations
 
+![Temporal Patterns with Units](images/dashboard_temporal_patterns.png)
+
 **Daily Patterns:**
 
 The analysis reveals distinct diurnal patterns across all monitored pollutants, with NOx and NO2 exhibiting the most pronounced daily variations that strongly correlate with traffic patterns and human activity cycles.
@@ -238,6 +240,8 @@ The analysis reveals dramatic seasonal variations in nitrogen oxide concentratio
 
 ### 3.1 Correlation Structure Analysis
 
+![Pollutant Correlation Matrix](images/correlation_heatmap.png)
+
 **Pollutant Relationship Matrix:**
 
 The correlation analysis reveals strong positive relationships between all monitored pollutants, indicating shared emission sources and atmospheric processes that drive co-variation in air quality concentrations.
@@ -324,6 +328,8 @@ The correlation analysis reveals strong positive relationships between all monit
 ## 4) Anomaly Detection and Data Quality Assessment
 
 ### 4.1 Statistical Outlier Identification
+
+![Outliers Detection - All Contaminants](images/outliers_all_contaminants_30days.png)
 
 **Extreme Value Analysis:**
 

@@ -251,6 +251,8 @@ After training, verify the following artifacts are created:
 
 ### 8.4 Integration with Dashboard
 
+![Forecasts Tab Integration](images/dashboard_forecasts_tab.png)
+
 Once models are trained, they will be automatically loaded by the Phase 2 dashboard:
 
 ```bash

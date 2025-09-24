@@ -1,4 +1,4 @@
-# Phase 1 — Preprocessing Methodology
+# Phase 1: Preprocessing Methodology
 
 - **Name:** Santiago Bolaños Vega  
 - **Course:** Fundamentals of Operationalizing AI  

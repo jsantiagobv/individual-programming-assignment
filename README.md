@@ -21,6 +21,8 @@ This project implements an end-to-end data pipeline using the UCI Air Quality da
 - **Nitrogen Dioxide (NO2)**: Measured in µg/m³
 - **Benzene**: Measured in µg/m³
 
+![Dashboard Overview](documentation/images/dashboard_main_overview.png)
+
 ## Project Structure
 
 ```
@@ -46,6 +48,24 @@ individual-programming-assignment/
 - **System Requirements**: Minimum 8GB RAM, 4 CPU cores, 10GB available storage
 - **Dependencies**: kafka-python, pandas, numpy, scikit-learn, matplotlib, statsmodels, streamlit, plotly
 
+## Environment Setup
+
+### Create and Activate Conda Environment
+
+```bash
+# 1. Create a new conda environment
+conda create -n kafka-air-quality python=3.9
+
+# 2. Activate the environment
+conda activate kafka-air-quality
+
+# 3. Install core dependencies
+pip install -r requirements.txt
+
+# 4. Verify installation
+python -c "import kafka, pandas, numpy, sklearn, streamlit, plotly, statsmodels; print('All dependencies installed successfully!')"
+```
+
 ## Quick Start Guide
 
 ### Phase 1: Streaming Infrastructure Setup
@@ -54,9 +74,9 @@ individual-programming-assignment/
 
 **Quick Start**:
 ```bash
-# 1. Install and start Kafka
-# Follow Kafka installation guide for your OS
-# Start Zookeeper and Kafka broker
+# 1. Install and start Kafka (KRaft mode)
+brew install kafka
+brew services start kafka
 
 # 2. Navigate to Phase 1 directory
 cd phase_1_streaming_infrastructure
@@ -181,6 +201,8 @@ final_report/final_report.md
 
 ## Technical Architecture
 
+![Data Flow Diagram](documentation/images/data_flow_diagram.png)
+
 ### Streaming Pipeline
 - **Kafka Producer**: Simulates real-time sensor data with configurable speedup
 - **Kafka Consumer**: Processes data with micro-batching and quality validation
@@ -260,5 +282,5 @@ This project was developed with assistance from Claude AI to ensure technical ac
 ---
 
 **Author**: Santiago Bolaños Vega  
-**Course**: Fundamentals of Operationalizing AI  
+**Course**: Fundamentals of Operationalizing AI 
 **Date**: September 23, 2025
